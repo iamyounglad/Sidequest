@@ -322,6 +322,31 @@ export default {
     if (method === "GET" && url.pathname === "/api/quests") {
       if (!env.DB) return cors(request, json({ error: "Database is not configured." }, 503), env);
 
+      try {
+        const count = await env.DB.prepare("SELECT COUNT(*) AS total FROM quests").first();
+        if (!count?.total) {
+          const seedId = "sidequest-official";
+          await env.DB.prepare(
+            "INSERT OR IGNORE INTO profiles (id, display_name, role) VALUES (?, 'SIDEQUEST', 'admin')"
+          ).bind(seedId).run();
+          const starterQuests = [
+            ["sq-sunrise", "Sunrise side quest", "Catch the sunrise. Take one photo that makes the morning feel cinematic.", "irl", 100, "link"],
+            ["sq-creator", "Hype up a local creator", "Discover a small creator and leave a thoughtful comment that shows real support.", "social", 80, "link"],
+            ["sq-creative", "One-minute creative", "Create something in 60 seconds: a sketch, beat, photo edit, poem or mini video.", "creative", 120, "link"],
+            ["sq-community", "Good energy only", "Do one genuinely helpful thing for someone in your community. Share what you learned.", "community", 150, "text"],
+            ["sq-city", "Explore your own city", "Visit a place in your area you have never explored and capture one detail you love.", "irl", 130, "link"],
+            ["sq-obsession", "Your current obsession", "Share a recommendation that deserves more attention: a song, app, book or hidden gem.", "social", 90, "text"]
+          ];
+          for (const q of starterQuests) {
+            await env.DB.prepare(
+              "INSERT OR IGNORE INTO quests (id, title, description, category, xp_reward, proof_type, status, created_by) VALUES (?, ?, ?, ?, ?, ?, 'published', ?)"
+            ).bind(...q, seedId).run();
+          }
+        }
+      } catch {
+        return cors(request, json({ error: "Could not initialise the quest board." }, 500), env);
+      }
+
       const category = url.searchParams.get("category");
       const limit = Math.min(Math.max(Number(url.searchParams.get("limit") || 30), 1), 50);
 
