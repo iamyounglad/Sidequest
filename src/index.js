@@ -205,6 +205,8 @@ async function authRoute(request, env, url) {
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       const key = await rateLimitKey("register", "ip", ip);
       if (await rateLimited(env, key, now)) return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
+      // Count every valid registration attempt, not only successful sign-ups.
+      await recordAuthFailure(env, key, now);
 
       const id = crypto.randomUUID();
       const passwordHash = await hashPassword(password);
@@ -213,7 +215,6 @@ async function authRoute(request, env, url) {
       ).bind(id, displayName, email, passwordHash).run();
 
       const token = await createSession(env, id);
-      await recordAuthFailure(env, key, now);
       return json({
         authenticated: true,
         user: { id, display_name: displayName, email, role: "member" }
