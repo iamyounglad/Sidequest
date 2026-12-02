@@ -23,7 +23,7 @@ The repository now includes an initial Worker API and D1 schema:
 - `migrations/0001_initial.sql`: profiles, quests, participants, submissions, and XP ledger.
 - `wrangler.jsonc`: Worker and D1 binding configuration.
 
-The API intentionally does not expose write/moderation routes yet. Authentication, trusted identity, role authorization, abuse controls, and transactional XP awarding must be implemented before those operations are enabled.
+Account authentication foundation is now implemented: passwords are PBKDF2-SHA-256 hashed, session tokens are stored as SHA-256 hashes and issued in HttpOnly/Secure/SameSite cookies, and login attempts are throttled. Email verification, password reset, role-managed administration, quest writes, and transactional XP awarding are not yet implemented. Do not treat an unverified email address as proof of identity.
 
 ### Cloudflare setup
 
@@ -43,9 +43,9 @@ For local work, copy `.dev.vars.example` to `.dev.vars` and set local values. Ne
 | Method | Route | Purpose |
 | --- | --- | --- |
 | GET | `/api/health` | Worker and D1 binding health |
-| GET | `/api/quests` | Published quests; optional `category` and `limit` query parameters |
+| GET | `/api/quests` | Published quests; optional `category` and `limit` query parameters |\n| POST | `/api/auth/register` | Create account; JSON: `displayName`, `email`, `password` (12–128 characters) |\n| POST | `/api/auth/login` | Sign in; JSON: `email`, `password` |\n| POST | `/api/auth/logout` | Revoke current session |\n| GET | `/api/auth/me` | Read current authenticated profile |
 
-Other `/api/*` routes deliberately return `501` until secure authentication and authorization are added.
+Other `/api/*` routes deliberately return `501` until their authorization and validation are implemented. Apply migration `0002_auth.sql` to the existing D1 database before using registration or login. The health endpoint reports `authSchemaReady` once the migration is present.
 
 ## Deploy the static preview on Cloudflare Pages
 
