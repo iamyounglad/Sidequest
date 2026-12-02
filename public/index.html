@@ -122,9 +122,20 @@ async function submitProof(questId){
  }catch(error){toast(error.message);}
 }
 async function renderLeaderboard(){try{const data=await api('/api/leaderboard');const rows=data.leaderboard||[];document.getElementById('leaderRows').innerHTML=rows.length?rows.map((r,i)=>'<div class="rowline"><strong>'+(i+1)+'. '+esc(r.display_name)+'</strong><span class="xp">'+Number(r.total_xp)+' XP</span></div>').join(''):'<div class="empty">No approved quests yet. Be the first to earn XP.</div>';}catch(error){document.getElementById('leaderRows').innerHTML='<div class="empty">'+esc(error.message)+'</div>';}}
-function renderAdmin(){let pending=joins.filter(j=>j.status==='Submitted');document.getElementById('reviewList').innerHTML=pending.length?pending.map(j=>{let q=quests.find(q=>q.id===j.questId);return '<div class="rowline"><div><strong>'+esc(q?.title||'Quest')+'</strong><div class="muted" style="font-size:12px">'+esc(j.name)+' · <a style="color:var(--lime)" href="'+esc(j.proof)+'" target="_blank" rel="noopener">View proof ↗</a></div></div><button class="btn small" onclick="approve(\''+j.id+'\')">Approve</button></div>'}).join(''):'<p class="muted">No submissions waiting for review.</p>'}
-function approve(id){let j=joins.find(x=>x.id===id);if(j){j.status='Approved';save();renderAdmin();toast('Approved in this local preview. XP awarded.')}}
-document.getElementById('createQuest').addEventListener('submit',e=>{e.preventDefault();let f=new FormData(e.target);quests.unshift({id:'q'+Date.now(),title:f.get('title'),category:f.get('category'),xp:Number(f.get('xp')),description:f.get('description'),deadline:'Any day',status:'Live'});save();e.target.reset();renderQuests();toast('Quest published locally')});
+async function renderAdmin(){
+ const list=document.getElementById('reviewList');
+ if(!authUser){list.innerHTML='<p class="muted">Sign in with an authorised staff account to review submissions.</p>';return;}
+ try{
+  const data=await api('/api/admin/submissions');
+  const pending=data.submissions||[];
+  list.innerHTML=pending.length?pending.map(item=>'<div class="rowline"><div><strong>'+esc(item.quest_title)+'</strong><div class="muted" style="font-size:12px">'+esc(item.participant_name)+' · '+Number(item.xp_reward)+' XP</div>'+(item.proof_url?'<a style="color:var(--lime)" href="'+esc(item.proof_url)+'" target="_blank" rel="noopener">Open proof ↗</a>':'')+(item.proof_text?'<p>'+esc(item.proof_text)+'</p>':'')+'</div><div style="display:flex;gap:7px"><button class="btn small" onclick="reviewSubmission(\\''+item.id+'\\',\\'approved\\')">Approve</button><button class="btn ghost small" onclick="reviewSubmission(\\''+item.id+'\\',\\'rejected\\')">Reject</button></div></div>').join(''):'<p class="muted">No submissions waiting for review.</p>';
+ }catch(error){list.innerHTML='<p class="muted">'+esc(error.message)+'</p>';}
+}
+async function reviewSubmission(id,decision){
+ try{await api('/api/admin/submissions/'+encodeURIComponent(id)+'/review',{method:'POST',body:JSON.stringify({decision})});await renderAdmin();await renderLeaderboard();toast(decision==='approved'?'Submission approved. XP awarded.':'Submission rejected.');}
+ catch(error){toast(error.message);}
+}
+document.getElementById('createQuest').addEventListener('submit',async e=>{e.preventDefault();if(!authUser){toast('Sign in with an authorised staff account first.');openAuth();return;}const f=new FormData(e.target);const button=e.currentTarget.querySelector('button[type=submit],button:not([type])');if(button){button.disabled=true;button.textContent='Publishing…';}try{await api('/api/quests',{method:'POST',body:JSON.stringify({title:f.get('title'),category:String(f.get('category')).toLowerCase(),xpReward:Number(f.get('xp')),description:f.get('description'),proofType:'link'})});e.target.reset();await loadQuests();toast('Quest published to the live board!');}catch(error){toast(error.message);}finally{if(button){button.disabled=false;button.textContent='Publish quest';}}});
 if(explorer)document.getElementById('profilePill').textContent='👤 '+explorer;
 
 let authMode='login';
