@@ -1,0 +1,9 @@
+{
+  "name": "SIDEQUEST",
+  "short_name": "SIDEQUEST",
+  "description": "Life's better when you quest.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0b0d0b",
+  "theme_color": "#0b0d0b"
+}
