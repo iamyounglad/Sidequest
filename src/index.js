@@ -205,9 +205,6 @@ async function authRoute(request, env, url) {
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
       const key = await rateLimitKey("register", "ip", ip);
       if (await rateLimited(env, key, now)) return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
-      // Count every valid registration attempt, not only successful sign-ups.
-      await recordAuthFailure(env, key, now);
-
       const id = crypto.randomUUID();
       const passwordHash = await hashPassword(password);
       await env.DB.prepare(
@@ -221,7 +218,10 @@ async function authRoute(request, env, url) {
       }, 201, { "Set-Cookie": sessionCookie(token) });
     } catch (error) {
       const message = String(error?.message || "");
-      if (message.includes("UNIQUE constraint failed")) return json({ error: "An account with this email already exists." }, 409);
+      if (message.includes("UNIQUE constraint failed")) {
+        await recordAuthFailure(env, key, now);
+        return json({ error: "An account with this email already exists." }, 409);
+      }
       if (message.includes("no such column") || message.includes("no such table")) {
         return json({ error: "Authentication database migration is missing. Apply migrations/0002_auth.sql first." }, 503);
       }
@@ -406,6 +406,59 @@ export default {
         return cors(request, json({ leaderboard: result.results || [] }), env);
       } catch {
         return cors(request, json({ error: "Could not load the leaderboard." }, 500), env);
+      }
+    }
+
+    if (url.pathname === "/api/admin/submissions" && method === "GET") {
+      const user = await currentUser(request, env).catch(() => null);
+      if (!user) return cors(request, json({ error: "Sign in to continue." }, 401), env);
+      if (user.role !== "admin" && user.role !== "moderator") return cors(request, json({ error: "Staff access required." }, 403), env);
+      try {
+        const result = await env.DB.prepare(`
+          SELECT s.id, s.proof_url, s.proof_text, s.submitted_at,
+                 q.id AS quest_id, q.title AS quest_title, q.xp_reward,
+                 p.display_name AS participant_name, p.email AS participant_email
+          FROM submissions s
+          JOIN quests q ON q.id = s.quest_id
+          JOIN profiles p ON p.id = s.user_id
+          WHERE s.status = 'pending'
+          ORDER BY s.submitted_at ASC
+        `).all();
+        return cors(request, json({ submissions: result.results || [] }), env);
+      } catch {
+        return cors(request, json({ error: "Could not load pending submissions." }, 500), env);
+      }
+    }
+
+    const reviewMatch = url.pathname.match(/^\\/api\\/admin\\/submissions\\/([a-zA-Z0-9-]{1,80})\\/review$/);
+    if (reviewMatch && method === "POST") {
+      if (!trustedMutationOrigin(request, env)) return cors(request, json({ error: "Untrusted request origin." }, 403), env);
+      const user = await currentUser(request, env).catch(() => null);
+      if (!user) return cors(request, json({ error: "Sign in to continue." }, 401), env);
+      if (user.role !== "admin" && user.role !== "moderator") return cors(request, json({ error: "Staff access required." }, 403), env);
+      const body = await readJson(request);
+      const decision = body?.decision;
+      const note = typeof body?.note === "string" ? body.note.trim().slice(0, 500) : "";
+      if (!["approved", "rejected"].includes(decision)) return cors(request, json({ error: "Choose approve or reject." }, 400), env);
+      try {
+        const result = await env.DB.prepare(`
+          UPDATE submissions
+          SET status = ?, reviewed_by = ?, review_note = ?, reviewed_at = datetime('now')
+          WHERE id = ? AND status = 'pending'
+        `).bind(decision, user.id, note || null, reviewMatch[1]).run();
+        if (!result.meta?.changes) return cors(request, json({ error: "This submission has already been reviewed or does not exist." }, 409), env);
+        if (decision === "approved") {
+          await env.DB.prepare(`
+            INSERT INTO xp_ledger (id, user_id, submission_id, amount, reason)
+            SELECT lower(hex(randomblob(16))), s.user_id, s.id, q.xp_reward, 'Approved quest submission'
+            FROM submissions s JOIN quests q ON q.id = s.quest_id
+            WHERE s.id = ? AND s.status = 'approved'
+            ON CONFLICT(submission_id) DO NOTHING
+          `).bind(reviewMatch[1]).run();
+        }
+        return cors(request, json({ reviewed: true, decision }), env);
+      } catch {
+        return cors(request, json({ error: "Could not review this submission." }, 500), env);
       }
     }
 
