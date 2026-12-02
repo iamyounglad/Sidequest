@@ -128,7 +128,8 @@ async function renderAdmin(){
  try{
   const data=await api('/api/admin/submissions');
   const pending=data.submissions||[];
-  list.innerHTML=pending.length?pending.map(item=>'<div class="rowline"><div><strong>'+esc(item.quest_title)+'</strong><div class="muted" style="font-size:12px">'+esc(item.participant_name)+' · '+Number(item.xp_reward)+' XP</div>'+(item.proof_url?'<a style="color:var(--lime)" href="'+esc(item.proof_url)+'" target="_blank" rel="noopener">Open proof ↗</a>':'')+(item.proof_text?'<p>'+esc(item.proof_text)+'</p>':'')+'</div><div style="display:flex;gap:7px"><button class="btn small" onclick="reviewSubmission(\\''+item.id+'\\',\\'approved\\')">Approve</button><button class="btn ghost small" onclick="reviewSubmission(\\''+item.id+'\\',\\'rejected\\')">Reject</button></div></div>').join(''):'<p class="muted">No submissions waiting for review.</p>';
+  list.innerHTML=pending.length?pending.map(item=>'<div class="rowline"><div><strong>'+esc(item.quest_title)+'</strong><div class="muted" style="font-size:12px">'+esc(item.participant_name)+' · '+Number(item.xp_reward)+' XP</div>'+(item.proof_url?'<a style="color:var(--lime)" href="'+esc(item.proof_url)+'" target="_blank" rel="noopener">Open proof ↗</a>':'')+(item.proof_text?'<p>'+esc(item.proof_text)+'</p>':'')+'</div><div style="display:flex;gap:7px"><button class="btn small" data-review-id="'+esc(item.id)+'" data-decision="approved">Approve</button><button class="btn ghost small" data-review-id="'+esc(item.id)+'" data-decision="rejected">Reject</button></div></div>').join(''):'<p class="muted">No submissions waiting for review.</p>';
+  list.querySelectorAll('[data-review-id]').forEach(button=>button.addEventListener('click',()=>reviewSubmission(button.dataset.reviewId,button.dataset.decision)));
  }catch(error){list.innerHTML='<p class="muted">'+esc(error.message)+'</p>';}
 }
 async function reviewSubmission(id,decision){
