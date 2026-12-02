@@ -345,6 +345,132 @@ export default {
       }
     }
 
+    if (url.pathname === "/api/me/quests" && method === "GET") {
+      try {
+        const user = await currentUser(request, env);
+        if (!user) return cors(request, json({ error: "Sign in to view your quests." }, 401), env);
+        const result = await env.DB.prepare(`
+          SELECT q.id, q.title, q.description, q.category, q.xp_reward,
+                 qp.joined_at, s.id AS submission_id, s.status AS submission_status,
+                 s.proof_url, s.proof_text, s.submitted_at
+          FROM quest_participants qp
+          JOIN quests q ON q.id = qp.quest_id
+          LEFT JOIN submissions s ON s.quest_id = q.id AND s.user_id = qp.user_id
+          WHERE qp.user_id = ?
+          ORDER BY qp.joined_at DESC
+        `).bind(user.id).all();
+        return cors(request, json({ quests: result.results || [] }), env);
+      } catch {
+        return cors(request, json({ error: "Could not load your quest log." }, 500), env);
+      }
+    }
+
+    if (url.pathname === "/api/leaderboard" && method === "GET") {
+      try {
+        const result = await env.DB.prepare(`
+          SELECT p.id, p.display_name, COALESCE(SUM(x.amount), 0) AS total_xp,
+                 COUNT(DISTINCT x.submission_id) AS quests_completed
+          FROM profiles p
+          LEFT JOIN xp_ledger x ON x.user_id = p.id
+          GROUP BY p.id, p.display_name
+          HAVING total_xp > 0
+          ORDER BY total_xp DESC, p.display_name ASC
+          LIMIT 100
+        `).all();
+        return cors(request, json({ leaderboard: result.results || [] }), env);
+      } catch {
+        return cors(request, json({ error: "Could not load the leaderboard." }, 500), env);
+      }
+    }
+
+    const joinMatch = url.pathname.match(/^\/api\/quests\/([a-zA-Z0-9_-]{1,80})\/join$/);
+    if (joinMatch && method === "POST") {
+      const user = await currentUser(request, env).catch(() => null);
+      if (!user) return cors(request, json({ error: "Sign in before joining a quest." }, 401), env);
+      try {
+        const quest = await env.DB.prepare(
+          "SELECT id, status FROM quests WHERE id = ? LIMIT 1"
+        ).bind(joinMatch[1]).first();
+        if (!quest || quest.status !== "published") return cors(request, json({ error: "This quest is not available." }, 404), env);
+        await env.DB.prepare(
+          "INSERT INTO quest_participants (quest_id, user_id) VALUES (?, ?)"
+        ).bind(quest.id, user.id).run();
+        return cors(request, json({ joined: true, questId: quest.id }, 201), env);
+      } catch (error) {
+        if (String(error?.message || "").includes("UNIQUE constraint failed")) {
+          return cors(request, json({ error: "You have already joined this quest." }, 409), env);
+        }
+        return cors(request, json({ error: "Could not join this quest." }, 500), env);
+      }
+    }
+
+    const submitMatch = url.pathname.match(/^\/api\/quests\/([a-zA-Z0-9_-]{1,80})\/submissions$/);
+    if (submitMatch && method === "POST") {
+      if (!trustedMutationOrigin(request, env)) return cors(request, json({ error: "Untrusted request origin." }, 403), env);
+      const user = await currentUser(request, env).catch(() => null);
+      if (!user) return cors(request, json({ error: "Sign in before submitting proof." }, 401), env);
+      const body = await readJson(request);
+      const proofUrl = typeof body?.proofUrl === "string" ? body.proofUrl.trim() : "";
+      const proofText = typeof body?.proofText === "string" ? body.proofText.trim() : "";
+      if (proofUrl && (proofUrl.length > 2048 || !/^https:\/\//i.test(proofUrl))) {
+        return cors(request, json({ error: "Proof link must be a valid HTTPS URL." }, 400), env);
+      }
+      if (!proofUrl && (!proofText || proofText.length > 2000)) {
+        return cors(request, json({ error: "Provide a proof link or a short written explanation." }, 400), env);
+      }
+      try {
+        const quest = await env.DB.prepare(
+          "SELECT id, status, proof_type FROM quests WHERE id = ? LIMIT 1"
+        ).bind(submitMatch[1]).first();
+        if (!quest || quest.status !== "published") return cors(request, json({ error: "This quest is not available." }, 404), env);
+        const participant = await env.DB.prepare(
+          "SELECT quest_id FROM quest_participants WHERE quest_id = ? AND user_id = ? LIMIT 1"
+        ).bind(quest.id, user.id).first();
+        if (!participant) return cors(request, json({ error: "Join this quest before submitting proof." }, 403), env);
+        const pending = await env.DB.prepare(
+          "SELECT id FROM submissions WHERE quest_id = ? AND user_id = ? AND status = 'pending' LIMIT 1"
+        ).bind(quest.id, user.id).first();
+        if (pending) return cors(request, json({ error: "You already have a submission awaiting review." }, 409), env);
+        const id = crypto.randomUUID();
+        await env.DB.prepare(
+          "INSERT INTO submissions (id, quest_id, user_id, proof_url, proof_text) VALUES (?, ?, ?, ?, ?)"
+        ).bind(id, quest.id, user.id, proofUrl || null, proofText || null).run();
+        return cors(request, json({ submitted: true, submissionId: id, status: "pending" }, 201), env);
+      } catch {
+        return cors(request, json({ error: "Could not submit your proof." }, 500), env);
+      }
+    }
+
+    if (url.pathname === "/api/quests" && method === "POST") {
+      if (!trustedMutationOrigin(request, env)) return cors(request, json({ error: "Untrusted request origin." }, 403), env);
+      const user = await currentUser(request, env).catch(() => null);
+      if (!user) return cors(request, json({ error: "Sign in to create a quest." }, 401), env);
+      if (user.role !== "admin" && user.role !== "moderator") return cors(request, json({ error: "Only quest moderators can publish quests." }, 403), env);
+      const body = await readJson(request);
+      const title = typeof body?.title === "string" ? body.title.trim() : "";
+      const description = typeof body?.description === "string" ? body.description.trim() : "";
+      const category = typeof body?.category === "string" ? body.category.toLowerCase() : "";
+      const xpReward = Number(body?.xpReward);
+      const proofType = typeof body?.proofType === "string" ? body.proofType : "link";
+      if (title.length < 4 || title.length > 70 || description.length < 10 || description.length > 500) {
+        return cors(request, json({ error: "Enter a title (4–70 characters) and description (10–500 characters)." }, 400), env);
+      }
+      if (!["irl", "social", "creative", "community", "online"].includes(category) ||
+          !Number.isInteger(xpReward) || xpReward < 1 || xpReward > 10000 ||
+          !["link", "text", "image"].includes(proofType)) {
+        return cors(request, json({ error: "Check the quest category, XP reward and proof type." }, 400), env);
+      }
+      try {
+        const id = crypto.randomUUID();
+        await env.DB.prepare(
+          "INSERT INTO quests (id, title, description, category, xp_reward, proof_type, status, created_by) VALUES (?, ?, ?, ?, ?, ?, 'published', ?)"
+        ).bind(id, title, description, category, xpReward, proofType, user.id).run();
+        return cors(request, json({ quest: { id, title, description, category, xp_reward: xpReward, proof_type: proofType, status: "published" } }, 201), env);
+      } catch {
+        return cors(request, json({ error: "Could not publish this quest." }, 500), env);
+      }
+    }
+
     if (url.pathname.startsWith("/api/")) {
       return cors(request, json({
         error: "This endpoint is not available until authentication and authorization are configured."
