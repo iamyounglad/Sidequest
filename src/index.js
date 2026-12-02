@@ -201,9 +201,9 @@ async function authRoute(request, env, url) {
     if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid email address." }, 400);
     if (password.length < 12 || password.length > 128) return json({ error: "Password must be 12–128 characters." }, 400);
 
+    const ip = request.headers.get("CF-Connecting-IP") || "unknown";
+    const key = await rateLimitKey("register", "ip", ip);
     try {
-      const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-      const key = await rateLimitKey("register", "ip", ip);
       if (await rateLimited(env, key, now)) return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
       const id = crypto.randomUUID();
       const passwordHash = await hashPassword(password);
