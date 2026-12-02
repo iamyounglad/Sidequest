@@ -6,7 +6,7 @@ SIDEQUEST is a mobile-first quest and rewards platform concept: discover IRL and
 
 ## Current MVP status
 
-This first GitHub build is a functional front-end preview:
+The current front-end is a functional browser preview:
 - Quest discovery and category filters
 - Join quests and keep a personal quest log
 - Submit proof links
@@ -14,11 +14,40 @@ This first GitHub build is a functional front-end preview:
 - XP totals and a local leaderboard
 - Responsive mobile-first dark / electric-lime interface
 
-**Important:** this version stores demo data in the current browser using localStorage. It does not yet provide real accounts, cross-device sync, secure admin roles, a shared leaderboard, or real cash payouts. The creator preview is intentionally not secure and must not be used to approve real rewards. The next engineering phase is Cloudflare Workers + D1 authentication, database-backed quests/submissions, role-protected moderation, and an auditable XP ledger.
+**Important:** the front-end preview stores demo data in the current browser using localStorage. It does not provide real accounts, cross-device sync, secure admin roles, a shared leaderboard, or real cash payouts. The creator preview is not secure and must not be used to approve real rewards.
 
-## Deploy on Cloudflare Pages
+## Backend foundation (Cloudflare Workers + D1)
 
-This is a static site; no build command is needed.
+The repository now includes an initial Worker API and D1 schema:
+- `src/index.js`: health check and public published-quest read endpoint.
+- `migrations/0001_initial.sql`: profiles, quests, participants, submissions, and XP ledger.
+- `wrangler.jsonc`: Worker and D1 binding configuration.
+
+The API intentionally does not expose write/moderation routes yet. Authentication, trusted identity, role authorization, abuse controls, and transactional XP awarding must be implemented before those operations are enabled.
+
+### Cloudflare setup
+
+1. In the Cloudflare dashboard, create a **D1 database** named `sidequest-db`.
+2. Copy its database ID into `wrangler.jsonc`, replacing `REPLACE_WITH_CLOUDFLARE_D1_DATABASE_ID`.
+3. Install Wrangler in a local development environment with Node.js: `npm install -D wrangler`.
+4. Authenticate Wrangler: `npx wrangler login`.
+5. Apply the schema: `npx wrangler d1 migrations apply sidequest-db --remote`.
+6. Set the Worker environment variable `ALLOWED_ORIGINS` to the exact deployed Pages origin (for example, `https://your-site.pages.dev`). Do not use a wildcard for authenticated API traffic.
+7. Deploy the Worker: `npx wrangler deploy`.
+8. Test `GET /api/health` and `GET /api/quests`.
+
+For local work, copy `.dev.vars.example` to `.dev.vars` and set local values. Never commit secrets or real credentials.
+
+### Current API routes
+
+| Method | Route | Purpose |
+| --- | --- | --- |
+| GET | `/api/health` | Worker and D1 binding health |
+| GET | `/api/quests` | Published quests; optional `category` and `limit` query parameters |
+
+Other `/api/*` routes deliberately return `501` until secure authentication and authorization are added.
+
+## Deploy the static preview on Cloudflare Pages
 
 1. In Cloudflare, open **Workers & Pages → Create → Pages → Connect to Git**.
 2. Select GitHub repository `iamyounglad/Sidequest`.
@@ -27,11 +56,11 @@ This is a static site; no build command is needed.
 5. Build output directory: `/` (repository root).
 6. Deploy.
 
-Every push to `main` will trigger a new Pages deployment once the Git connection is configured.
+Every push to `main` can trigger a new Pages deployment once the Git connection is configured.
 
 ## Local preview
 
-Open index.html in a browser. No package installation is required.
+Open `index.html` in a browser. No package installation is required for the static preview.
 
 ## Product direction
 
