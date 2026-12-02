@@ -430,7 +430,7 @@ export default {
       }
     }
 
-    const reviewMatch = url.pathname.match(/^\\/api\\/admin\\/submissions\\/([a-zA-Z0-9-]{1,80})\\/review$/);
+    const reviewMatch = url.pathname.match(/^\/api\/admin\/submissions\/([a-zA-Z0-9-]{1,80})\/review$/);
     if (reviewMatch && method === "POST") {
       if (!trustedMutationOrigin(request, env)) return cors(request, json({ error: "Untrusted request origin." }, 403), env);
       const user = await currentUser(request, env).catch(() => null);
