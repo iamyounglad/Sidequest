@@ -82,6 +82,7 @@ export default {
       }, 501), env);
     }
 
+    if (env.ASSETS) return env.ASSETS.fetch(request);
     return cors(request, json({ error: "Not found." }, 404), env);
   }
 };
