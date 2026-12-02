@@ -102,8 +102,25 @@ function esc(s){return String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;',
 function openQuest(id){activeQuest=quests.find(q=>q.id===id);if(!activeQuest)return;if(!authUser){openAuth();toast('Sign in to join quests and save your progress.');return;}document.getElementById('modalTitle').textContent=activeQuest.title;document.getElementById('modalDesc').textContent=activeQuest.description;document.getElementById('modalXp').textContent='Reward: '+activeQuest.xp+' XP · '+activeQuest.category;document.getElementById('modal').classList.add('open');document.querySelector('#joinForm [name=name]').value=explorer}
 function closeModal(){document.getElementById('modal').classList.remove('open')}
 document.getElementById('joinForm').addEventListener('submit',async e=>{e.preventDefault();if(!authUser){closeModal();openAuth();return;}const button=e.currentTarget.querySelector('button[type=submit],button:not([type])');if(button){button.disabled=true;button.textContent='Joining…';}try{await api('/api/quests/'+encodeURIComponent(activeQuest.id)+'/join',{method:'POST'});await loadMyQuests();closeModal();renderQuests();toast('Quest added to your account!');}catch(error){toast(error.message);}finally{if(button){button.disabled=false;button.textContent='Accept quest ↗';}}});
-async async function renderDashboard(){await loadMyQuests();let xp=joins.filter(j=>j.status==='Approved').reduce((a,j)=>a+(j.xp||0),0);document.getElementById('dashXp').textContent=xp;document.getElementById('dashJoined').textContent=joins.length;document.getElementById('dashDone').textContent=joins.filter(j=>['Submitted','Approved'].includes(j.status)).length;let el=document.getElementById('myQuestList');el.innerHTML=joins.length?joins.map(j=>{let q=quests.find(q=>q.id===j.questId);if(!q)return '';return '<div class="rowline"><div><strong>'+esc(q.title)+'</strong><div class="muted" style="font-size:12px;margin-top:5px">'+q.xp+' XP · '+esc(j.status)+'</div></div><div style="display:flex;gap:8px;align-items:center">'+(j.status==='Accepted'?'<button class="btn small" onclick="submitProof(\''+j.id+'\')">Submit proof</button>': '<span class="tag">'+esc(j.status)+'</span>')+'</div></div>'}).join(''):'<div class="empty">Your log is empty. Pick a quest and get started.</div>'}
-function submitProof(id){let j=joins.find(x=>x.id===id);let link=prompt('Paste a link to your proof (photo, video or post):',j.proof||'');if(link===null)return;if(!/^https?:\/\//i.test(link)){toast('Please enter a valid https:// link');return}j.proof=link;j.status='Submitted';save();renderDashboard();toast('Proof submitted for review!')}
+async function renderDashboard(){
+ await loadMyQuests();
+ const xp=joins.filter(j=>j.status==='Approved').reduce((sum,j)=>sum+Number(j.xp||0),0);
+ document.getElementById('dashXp').textContent=xp;
+ document.getElementById('dashJoined').textContent=joins.length;
+ document.getElementById('dashDone').textContent=joins.filter(j=>['Submitted','Approved'].includes(j.status)).length;
+ const el=document.getElementById('myQuestList');
+ el.innerHTML=joins.length?joins.map(j=>'<div class="rowline"><div><strong>'+esc(j.title)+'</strong><div class="muted" style="font-size:12px;margin-top:5px">'+Number(j.xp||0)+' XP · '+esc(j.status)+'</div></div><div style="display:flex;gap:8px;align-items:center">'+(j.status==='Accepted'?'<button class="btn small" onclick="submitProof(\\''+j.questId+'\\')">Submit proof</button>':'<span class="tag">'+esc(j.status)+'</span>')+'</div></div>').join(''):'<div class="empty">Your log is empty. Pick a quest and get started.</div>';
+}
+async function submitProof(questId){
+ const link=prompt('Paste a public HTTPS link to your proof (photo, video or post):','');
+ if(link===null)return;
+ if(!/^https:\\/\\//i.test(link.trim())){toast('Please enter a valid HTTPS link');return;}
+ try{
+  await api('/api/quests/'+encodeURIComponent(questId)+'/submissions',{method:'POST',body:JSON.stringify({proofUrl:link.trim()})});
+  await renderDashboard();
+  toast('Proof submitted for review!');
+ }catch(error){toast(error.message);}
+}
 async function renderLeaderboard(){try{const data=await api('/api/leaderboard');const rows=data.leaderboard||[];document.getElementById('leaderRows').innerHTML=rows.length?rows.map((r,i)=>'<div class="rowline"><strong>'+(i+1)+'. '+esc(r.display_name)+'</strong><span class="xp">'+Number(r.total_xp)+' XP</span></div>').join(''):'<div class="empty">No approved quests yet. Be the first to earn XP.</div>';}catch(error){document.getElementById('leaderRows').innerHTML='<div class="empty">'+esc(error.message)+'</div>';}}
 function renderAdmin(){let pending=joins.filter(j=>j.status==='Submitted');document.getElementById('reviewList').innerHTML=pending.length?pending.map(j=>{let q=quests.find(q=>q.id===j.questId);return '<div class="rowline"><div><strong>'+esc(q?.title||'Quest')+'</strong><div class="muted" style="font-size:12px">'+esc(j.name)+' · <a style="color:var(--lime)" href="'+esc(j.proof)+'" target="_blank" rel="noopener">View proof ↗</a></div></div><button class="btn small" onclick="approve(\''+j.id+'\')">Approve</button></div>'}).join(''):'<p class="muted">No submissions waiting for review.</p>'}
 function approve(id){let j=joins.find(x=>x.id===id);if(j){j.status='Approved';save();renderAdmin();toast('Approved in this local preview. XP awarded.')}}
