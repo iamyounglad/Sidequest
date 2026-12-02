@@ -51,7 +51,7 @@ function base64ToBytes(value) {
 }
 
 function base64Url(bytes) {
-  return bytesToBase64(bytes).replace(/\\+/g, "-").replace(/\\//g, "_").replace(/=+$/g, "");
+  return bytesToBase64(bytes).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/g, "");
 }
 
 async function sha256Hex(value) {
@@ -198,12 +198,12 @@ async function authRoute(request, env, url) {
     const password = typeof body?.password === "string" ? body.password : "";
 
     if (displayName.length < 2 || displayName.length > 40) return json({ error: "Display name must be 2–40 characters." }, 400);
-    if (email.length > 254 || !/^[^\\s@]+@[^\\s@]+\\.[^\\s@]+$/.test(email)) return json({ error: "Enter a valid email address." }, 400);
+    if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return json({ error: "Enter a valid email address." }, 400);
     if (password.length < 12 || password.length > 128) return json({ error: "Password must be 12–128 characters." }, 400);
 
     try {
       const ip = request.headers.get("CF-Connecting-IP") || "unknown";
-      const key = await rateLimitKey("register", email, ip);
+      const key = await rateLimitKey("register", "ip", ip);
       if (await rateLimited(env, key, now)) return json({ error: "Too many attempts. Try again in 15 minutes." }, 429);
 
       const id = crypto.randomUUID();
@@ -213,6 +213,7 @@ async function authRoute(request, env, url) {
       ).bind(id, displayName, email, passwordHash).run();
 
       const token = await createSession(env, id);
+      await recordAuthFailure(env, key, now);
       return json({
         authenticated: true,
         user: { id, display_name: displayName, email, role: "member" }
