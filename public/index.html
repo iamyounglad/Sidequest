@@ -109,12 +109,12 @@ async function renderDashboard(){
  document.getElementById('dashJoined').textContent=joins.length;
  document.getElementById('dashDone').textContent=joins.filter(j=>['Submitted','Approved'].includes(j.status)).length;
  const el=document.getElementById('myQuestList');
- el.innerHTML=joins.length?joins.map(j=>'<div class="rowline"><div><strong>'+esc(j.title)+'</strong><div class="muted" style="font-size:12px;margin-top:5px">'+Number(j.xp||0)+' XP · '+esc(j.status)+'</div></div><div style="display:flex;gap:8px;align-items:center">'+(j.status==='Accepted'?'<button class="btn small" onclick="submitProof(\\''+j.questId+'\\')">Submit proof</button>':'<span class="tag">'+esc(j.status)+'</span>')+'</div></div>').join(''):'<div class="empty">Your log is empty. Pick a quest and get started.</div>';
+ el.innerHTML=joins.length?joins.map(j=>'<div class="rowline"><div><strong>'+esc(j.title)+'</strong><div class="muted" style="font-size:12px;margin-top:5px">'+Number(j.xp||0)+' XP · '+esc(j.status)+'</div></div><div style="display:flex;gap:8px;align-items:center">'+(j.status==='Accepted'?'<button class="btn small" onclick="submitProof(\''+j.questId+'\')">Submit proof</button>':'<span class="tag">'+esc(j.status)+'</span>')+'</div></div>').join(''):'<div class="empty">Your log is empty. Pick a quest and get started.</div>';
 }
 async function submitProof(questId){
  const link=prompt('Paste a public HTTPS link to your proof (photo, video or post):','');
  if(link===null)return;
- if(!/^https:\\/\\//i.test(link.trim())){toast('Please enter a valid HTTPS link');return;}
+ if(!/^https:\/\//i.test(link.trim())){toast('Please enter a valid HTTPS link');return;}
  try{
   await api('/api/quests/'+encodeURIComponent(questId)+'/submissions',{method:'POST',body:JSON.stringify({proofUrl:link.trim()})});
   await renderDashboard();
