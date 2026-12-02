@@ -385,6 +385,7 @@ export default {
 
     const joinMatch = url.pathname.match(/^\/api\/quests\/([a-zA-Z0-9_-]{1,80})\/join$/);
     if (joinMatch && method === "POST") {
+      if (!trustedMutationOrigin(request, env)) return cors(request, json({ error: "Untrusted request origin." }, 403), env);
       const user = await currentUser(request, env).catch(() => null);
       if (!user) return cors(request, json({ error: "Sign in before joining a quest." }, 401), env);
       try {
